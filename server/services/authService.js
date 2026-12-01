@@ -34,7 +34,7 @@ async function registerUser({ email, password, username, role }) {
   return sanitizeUser(user);
 }
 
-async function authenticateUser({ email, password }) {
+async function authenticateUser({ email, password }, req) {
   const { data } = persistence;
   const user = data.users.find(u => u.email === email);
   if (!user) throw new Error('Invalid credentials');
@@ -42,7 +42,8 @@ async function authenticateUser({ email, password }) {
   if (!ok) throw new Error('Invalid credentials');
   if (user.suspended) throw new Error('This account is suspended.');
 
-  const token = jwt.sign({ sub: user.id, email: user.email, role: user.role || 'user' }, JWT_SECRET, { expiresIn: '7d' });
+  const session = await require('./settingsService').createSessionClaims(req);
+  const token = jwt.sign({ sub: user.id, email: user.email, role: user.role || 'user', ...session }, JWT_SECRET, { expiresIn: '7d' });
   return { token, user: sanitizeUser(user) };
 }
 

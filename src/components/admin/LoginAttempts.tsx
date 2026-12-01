@@ -18,10 +18,33 @@ function ago(at: string) {
   return `${Math.round(minutes / 60)}h ago`;
 }
 
-export function LoginAttempts({ onSettingsChange }: { onSettingsChange?: (settings: ServerSettings) => void }) {
+export function LoginAttempts({ onSettingsChange, allowEndSession = false }: {
+  onSettingsChange?: (settings: ServerSettings) => void;
+  allowEndSession?: boolean;
+}) {
   const [settings, setSettings] = useState<ServerSettings | null>(null);
   const [error, setError] = useState('');
   const [savingIp, setSavingIp] = useState('');
+  const [endingIp, setEndingIp] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const endSession = async (ip: string) => {
+    if (endingIp) return;
+    setEndingIp(ip);
+    setError('');
+    setNotice('');
+    try {
+      const result = await apiFetch<{ message: string }>('/api/settings/end-session', {
+        method: 'POST',
+        body: JSON.stringify({ ip }),
+      });
+      setNotice(`${ip}: ${result.message}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not end sessions for this IP.');
+    } finally {
+      setEndingIp('');
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +99,7 @@ export function LoginAttempts({ onSettingsChange }: { onSettingsChange?: (settin
         Addresses that are not on the allowlist are refused. Allow one here to let that person sign in.
       </p>
       {error && <p className="text-sm text-red-400 mb-3">{error}</p>}
+      {notice && <p role="status" className="text-sm text-emerald-400 mb-3">{notice}</p>}
       {settings?.loginActivityError && <p className="text-sm text-red-400 mb-3">{settings.loginActivityError}</p>}
       {settings && !settings.loginActivityError && attempts.length === 0 && (
         <p className="text-sm text-cream-400">No recent sign-in attempts recorded.</p>
@@ -83,19 +107,29 @@ export function LoginAttempts({ onSettingsChange }: { onSettingsChange?: (settin
       {settings && !settings.loginActivityError && (
         <div className="mb-5">
           <h3 className="text-sm font-medium text-cream-100 mb-2">Recent successful logins</h3>
-          <p className="text-xs text-cream-400 mb-3">Last successful sign-in for each address. This does not indicate who is currently online.</p>
+          <p className="text-xs text-cream-400 mb-3">
+            Last successful sign-in for each address. This does not indicate who is currently online.
+            {allowEndSession && ' End session signs out all current sessions for that IP on their next refresh. They can sign in again if allowed. Admin access is required.'}
+          </p>
           {recentLogins.length === 0 ? (
             <p className="text-sm text-cream-400">No successful sign-ins recorded yet.</p>
           ) : (
             <ul className="space-y-2">
               {recentLogins.map((login) => (
-                <li key={login.id} className="rounded-xl border border-void-600 bg-void-700/50 px-4 py-2.5">
-                  <p className="text-sm text-cream-100">{login.email || 'Unknown account'}</p>
-                  <p className="text-xs text-cream-400 mt-0.5">
-                    <code className="text-cream-300">{login.ip}</code>
-                    {' · '}
-                    <time dateTime={login.at} title={new Date(login.at).toLocaleString()}>{ago(login.at)}</time>
-                  </p>
+                <li key={login.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-void-600 bg-void-700/50 px-4 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm text-cream-100">{login.email || 'Unknown account'}</p>
+                    <p className="text-xs text-cream-400 mt-0.5">
+                      <code className="text-cream-300">{login.ip}</code>
+                      {' · '}
+                      <time dateTime={login.at} title={new Date(login.at).toLocaleString()}>{ago(login.at)}</time>
+                    </p>
+                  </div>
+                  {allowEndSession && login.ip !== 'unknown' && (
+                    <Button size="sm" variant="outline" disabled={Boolean(endingIp)} onClick={() => endSession(login.ip)}>
+                      {endingIp === login.ip ? 'Ending…' : 'End session'}
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

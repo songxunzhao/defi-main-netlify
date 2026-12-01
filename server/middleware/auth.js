@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'jwt_secret';
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) {
@@ -10,14 +10,21 @@ function requireAuth(req, res, next) {
   }
   try {
     req.user = jwt.verify(token, JWT_SECRET);
-    return next();
   } catch {
     return res.status(401).json({ error: 'Unauthorized' });
   }
+  try {
+    if (await require('../services/settingsService').isSessionRevoked(req.user, req)) {
+      return res.status(401).json({ error: 'Unauthorized: session ended. Please sign in again.' });
+    }
+  } catch {
+    return res.status(503).json({ error: 'Session verification is unavailable. Please try again.' });
+  }
+  return next();
 }
 
 function requireAdmin(req, res, next) {
-  requireAuth(req, res, () => {
+  return requireAuth(req, res, () => {
     const persistence = require('../mock/persistence');
     const account = persistence.data.users.find((u) => String(u.id) === String(req.user.sub));
     if (!account || account.role !== 'admin') {

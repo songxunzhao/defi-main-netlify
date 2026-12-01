@@ -219,6 +219,42 @@ async function allowCurrentIp(req) {
   return persistAllowedIps(next, req, s);
 }
 
+// Separate keys keep session termination independent of allowlist updates.
+async function sessionVersion(ip, nextVersion) {
+  const address = createHash('sha256').update(ip).digest('hex');
+  const key = `sessions/${address}`;
+  const store = await strongStore(BLOB_STORE);
+  if (store) {
+    if (nextVersion !== undefined) await store.set(key, nextVersion);
+    return (await store.get(key, { type: 'text', consistency: 'strong' })) || '';
+  }
+  if (skipFsWrites()) throw storageError();
+  const file = path.join(path.dirname(SETTINGS_FILE), 'sessions', `${address}.txt`);
+  if (nextVersion !== undefined) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, nextVersion, 'utf8');
+  }
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+}
+
+async function createSessionClaims(req) {
+  const loginIp = getClientIp(req);
+  return { loginIp, sessionVersion: await sessionVersion(loginIp) };
+}
+
+async function isSessionRevoked(claims, req) {
+  // Tokens issued before this feature use the visitor's current address.
+  const ip = normalizeIp(claims.loginIp) || getClientIp(req);
+  return (claims.sessionVersion || '') !== await sessionVersion(ip);
+}
+
+async function endIpSession(ip) {
+  const normalized = normalizeIp(ip);
+  if (!normalized) throw Object.assign(new Error('A valid IP address is required.'), { status: 400 });
+  await sessionVersion(normalized, randomUUID());
+  return { ip: normalized, message: 'Current sessions will be signed out on their next refresh. The IP may sign in again if allowed.' };
+}
+
 module.exports = {
   getSettings,
   setAllowedIps,
@@ -226,4 +262,7 @@ module.exports = {
   isRequestIpAllowed,
   getClientIp,
   recordLoginAttempt,
+  createSessionClaims,
+  isSessionRevoked,
+  endIpSession,
 };

@@ -52,3 +52,4 @@ INTERVIEW.md
 
 # Local login activity
 /server/mock/login-activity.json
+/server/mock/sessions/

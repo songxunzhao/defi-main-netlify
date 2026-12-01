@@ -161,7 +161,7 @@ export default function AdminUserAdmin() {
                 </div>
               )}
 
-              <LoginAttempts onSettingsChange={setSettings} />
+              <LoginAttempts onSettingsChange={setSettings} allowEndSession />
 
               {/* Allowed admin IPs */}
               {settings && (

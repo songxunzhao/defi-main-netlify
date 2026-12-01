@@ -34,7 +34,7 @@ async function login(req, res) {
       await settingsService.recordLoginAttempt(req, { email, result: 'blocked' });
       return res.status(403).json({ error: IP_DENIED });
     }
-    const out = await authService.authenticateUser({ email, password });
+    const out = await authService.authenticateUser({ email, password }, req);
     await settingsService.recordLoginAttempt(req, { email, result: 'signed-in' });
     return res.json(out);
   } catch (err) {

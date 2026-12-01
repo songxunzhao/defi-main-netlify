@@ -35,4 +35,12 @@ async function allowCurrentIp(req, res) {
   }
 }
 
-module.exports = { getSettings, setAllowedIps, allowCurrentIp };
+async function endIpSession(req, res) {
+  try {
+    res.json(await settingsService.endIpSession(req.body?.ip));
+  } catch (err) {
+    res.status(err.status || 503).json({ error: err.message || 'Could not end sessions for this IP.' });
+  }
+}
+
+module.exports = { getSettings, setAllowedIps, allowCurrentIp, endIpSession };

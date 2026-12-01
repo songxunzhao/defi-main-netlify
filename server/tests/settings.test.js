@@ -111,3 +111,54 @@ test('a failed settings write is not acknowledged or cached', async () => {
   }
   assert.equal(await instance().isRequestIpAllowed(request('203.0.113.81')), false);
 });
+
+test('ending IP sessions revokes existing tokens across instances but allows fresh sign-ins', async () => {
+  const service = instance();
+  const req = request('203.0.113.90');
+  const other = request('203.0.113.91');
+  const session = await service.createSessionClaims(req);
+  const secondSession = await service.createSessionClaims(req);
+  const otherSession = await service.createSessionClaims(other);
+  await service.allowCurrentIp(req);
+  assert.equal(await service.isSessionRevoked(session, req), false);
+  await service.endIpSession('::ffff:203.0.113.90');
+  const reader = instance();
+  assert.equal(await reader.isSessionRevoked(session, req), true);
+  assert.equal(await reader.isSessionRevoked(secondSession, req), true);
+  assert.equal(await reader.isSessionRevoked(session, other), true);
+  assert.equal(await reader.isSessionRevoked({}, req), true);
+  assert.equal(await reader.isSessionRevoked(otherSession, other), false);
+  assert.equal(await reader.isRequestIpAllowed(req), true);
+  const fresh = await reader.createSessionClaims(req);
+  assert.equal(await reader.isSessionRevoked(fresh, req), false);
+  await reader.endIpSession(req.headers['x-nf-client-connection-ip']);
+  assert.equal(await service.isSessionRevoked(fresh, req), true);
+  await assert.rejects(service.endIpSession('invalid'), { status: 400 });
+});
+
+test('authenticated requests reject terminated sessions and fail closed during storage outages', async () => {
+  const service = instance();
+  const { requireAuth } = require('../middleware/auth');
+  const jwt = require('jsonwebtoken');
+  const req = request('203.0.113.92');
+  const claims = await service.createSessionClaims(req);
+  req.headers.authorization = `Bearer ${jwt.sign({ sub: '1', ...claims }, process.env.JWT_SECRET || 'jwt_secret')}`;
+  let status;
+  let body;
+  let passed;
+  const res = { status(value) { status = value; return this; }, json(value) { body = value; return this; } };
+  await requireAuth(req, res, () => { passed = true; });
+  assert.equal(passed, true);
+  passed = false;
+  await service.endIpSession('203.0.113.92');
+  await requireAuth(req, res, () => { passed = true; });
+  assert.equal(passed, false);
+  assert.equal(status, 401);
+  assert.match(body.error, /Unauthorized/);
+  failing = true;
+  try {
+    await requireAuth(req, res, () => { passed = true; });
+    assert.equal(status, 503);
+    assert.equal(passed, false);
+  } finally { failing = false; }
+});
